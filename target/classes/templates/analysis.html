@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${title}">Analysis Results</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        .nav-pills .nav-link {
+            border-radius: 0.5rem;
+            margin-right: 0.5rem;
+        }
+        .nav-pills .nav-link.active {
+            background-color: #0d6efd;
+        }
+        .stats-card {
+            transition: transform 0.2s ease;
+        }
+        .stats-card:hover {
+            transform: translateY(-2px);
+        }
+    </style>
+</head>
+<body class="bg-light">
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container">
+            <a class="navbar-brand" href="/">
+                <i class="fas fa-tint me-2"></i>AquaScan HMPI
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="/">Home</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/upload">Upload</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link active" href="/analysis">Analysis</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container py-4">
+        <div class="row">
+            <div class="col-12">
+                <h2 class="mb-4">
+                    <i class="fas fa-chart-line me-2"></i>Analysis Results
+                </h2>
+                
+                <!-- Analysis Navigation -->
+                <ul class="nav nav-pills mb-4" id="analysisTabs">
+                    <li class="nav-item">
+                        <a class="nav-link active" href="/analysis/samples">
+                            <i class="fas fa-list me-1"></i>Samples
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/analysis/map">
+                            <i class="fas fa-map me-1"></i>Spatial Map
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/analysis/export">
+                            <i class="fas fa-download me-1"></i>Export
+                        </a>
+                    </li>
+                </ul>
+                
+                <!-- Statistics Cards -->
+                <div class="row mb-4" id="statsContainer">
+                    <div class="col-md-3">
+                        <div class="card stats-card bg-primary text-white">
+                            <div class="card-body text-center">
+                                <i class="fas fa-vial fa-2x mb-2"></i>
+                                <h5 class="card-title">Total Samples</h5>
+                                <h3 id="totalSamples">0</h3>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card stats-card bg-success text-white">
+                            <div class="card-body text-center">
+                                <i class="fas fa-check-circle fa-2x mb-2"></i>
+                                <h5 class="card-title">Safe Samples</h5>
+                                <h3 id="safeSamples">0</h3>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card stats-card bg-warning text-white">
+                            <div class="card-body text-center">
+                                <i class="fas fa-exclamation-triangle fa-2x mb-2"></i>
+                                <h5 class="card-title">Moderate Risk</h5>
+                                <h3 id="moderateSamples">0</h3>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-3">
+                        <div class="card stats-card bg-danger text-white">
+                            <div class="card-body text-center">
+                                <i class="fas fa-exclamation-circle fa-2x mb-2"></i>
+                                <h5 class="card-title">High Risk</h5>
+                                <h3 id="highSamples">0</h3>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Content Area -->
+                <div class="card">
+                    <div class="card-body">
+                        <div id="contentArea">
+                            <div class="text-center py-5">
+                                <i class="fas fa-chart-bar fa-4x text-muted mb-3"></i>
+                                <h5 class="text-muted">No analysis data available</h5>
+                                <p class="text-muted">Please upload a dataset to begin analysis</p>
+                                <a href="/upload" class="btn btn-primary">
+                                    <i class="fas fa-upload me-2"></i>Upload Dataset
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        // Load analysis data from sessionStorage
+        function loadAnalysisData() {
+            const results = JSON.parse(sessionStorage.getItem('analysisResults') || '[]');
+            
+            if (results.length > 0) {
+                updateStatistics(results);
+                showAnalysisContent();
+            } else {
+                showNoDataMessage();
+            }
+        }
+        
+        function updateStatistics(results) {
+            const total = results.length;
+            const safe = results.filter(r => r.category === 'Safe').length;
+            const moderate = results.filter(r => r.category === 'Moderate').length;
+            const high = results.filter(r => r.category === 'High').length;
+            
+            document.getElementById('totalSamples').textContent = total;
+            document.getElementById('safeSamples').textContent = safe;
+            document.getElementById('moderateSamples').textContent = moderate;
+            document.getElementById('highSamples').textContent = high;
+        }
+        
+        function showAnalysisContent() {
+            const contentArea = document.getElementById('contentArea');
+            contentArea.innerHTML = `
+                <div class="row">
+                    <div class="col-md-6">
+                        <h5>Sample Overview</h5>
+                        <p>Your dataset has been successfully processed. You can now explore the results using the navigation tabs above.</p>
+                        <ul class="list-group">
+                            <li class="list-group-item d-flex justify-content-between">
+                                <span>Total Samples</span>
+                                <span class="badge bg-primary" id="totalBadge">0</span>
+                            </li>
+                            <li class="list-group-item d-flex justify-content-between">
+                                <span>Safe Samples</span>
+                                <span class="badge bg-success" id="safeBadge">0</span>
+                            </li>
+                            <li class="list-group-item d-flex justify-content-between">
+                                <span>Moderate Risk</span>
+                                <span class="badge bg-warning" id="moderateBadge">0</span>
+                            </li>
+                            <li class="list-group-item d-flex justify-content-between">
+                                <span>High Risk</span>
+                                <span class="badge bg-danger" id="highBadge">0</span>
+                            </li>
+                        </ul>
+                    </div>
+                    <div class="col-md-6">
+                        <h5>Quick Actions</h5>
+                        <div class="d-grid gap-2">
+                            <a href="/analysis/samples" class="btn btn-outline-primary">
+                                <i class="fas fa-list me-2"></i>View Detailed Samples
+                            </a>
+                            <a href="/analysis/map" class="btn btn-outline-success">
+                                <i class="fas fa-map me-2"></i>View Spatial Analysis
+                            </a>
+                            <a href="/analysis/export" class="btn btn-outline-info">
+                                <i class="fas fa-download me-2"></i>Export Results
+                            </a>
+                        </div>
+                    </div>
+                </div>
+            `;
+            
+            // Update badges
+            const results = JSON.parse(sessionStorage.getItem('analysisResults') || '[]');
+            const total = results.length;
+            const safe = results.filter(r => r.category === 'Safe').length;
+            const moderate = results.filter(r => r.category === 'Moderate').length;
+            const high = results.filter(r => r.category === 'High').length;
+            
+            document.getElementById('totalBadge').textContent = total;
+            document.getElementById('safeBadge').textContent = safe;
+            document.getElementById('moderateBadge').textContent = moderate;
+            document.getElementById('highBadge').textContent = high;
+        }
+        
+        function showNoDataMessage() {
+            const contentArea = document.getElementById('contentArea');
+            contentArea.innerHTML = `
+                <div class="text-center py-5">
+                    <i class="fas fa-chart-bar fa-4x text-muted mb-3"></i>
+                    <h5 class="text-muted">No analysis data available</h5>
+                    <p class="text-muted">Please upload a dataset to begin analysis</p>
+                    <a href="/upload" class="btn btn-primary">
+                        <i class="fas fa-upload me-2"></i>Upload Dataset
+                    </a>
+                </div>
+            `;
+        }
+        
+        // Load data when page loads
+        document.addEventListener('DOMContentLoaded', loadAnalysisData);
+    </script>
+</body>
+</html>

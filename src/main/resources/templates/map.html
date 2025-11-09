@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title th:text="${title}">Spatial Analysis</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        #map {
+            height: 500px;
+            width: 100%;
+        }
+        .legend {
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin-bottom: 5px;
+        }
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            margin-right: 10px;
+            border-radius: 3px;
+        }
+        .map-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 1000;
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+        }
+    </style>
+</head>
+<body class="bg-light">
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container">
+            <a class="navbar-brand" href="/">
+                <i class="fas fa-tint me-2"></i>AquaScan HMPI
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="/">Home</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/upload">Upload</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link active" href="/analysis">Analysis</a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <div class="container py-4">
+        <div class="row">
+            <div class="col-12">
+                <div class="d-flex justify-content-between align-items-center mb-4">
+                    <h2>
+                        <i class="fas fa-map me-2"></i>Spatial Analysis
+                    </h2>
+                    <div>
+                        <button class="btn btn-outline-primary me-2" onclick="toggleHeatmap()">
+                            <i class="fas fa-fire me-1"></i>Toggle Heatmap
+                        </button>
+                        <button class="btn btn-outline-success" onclick="exportMap()">
+                            <i class="fas fa-download me-1"></i>Export Map
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- Map Statistics -->
+                <div class="row mb-4" id="mapStats">
+                    <!-- Will be populated by JavaScript -->
+                </div>
+                
+                <!-- Map Container -->
+                <div class="card">
+                    <div class="card-body p-0">
+                        <div id="map"></div>
+                    </div>
+                </div>
+                
+                <!-- Map Legend -->
+                <div class="card mt-4">
+                    <div class="card-header">
+                        <h5 class="mb-0">Legend</h5>
+                    </div>
+                    <div class="card-body">
+                        <div class="legend">
+                            <div class="legend-item">
+                                <div class="legend-color" style="background-color: #28a745;"></div>
+                                <span>Safe (HMPI ≤ 60)</span>
+                            </div>
+                            <div class="legend-item">
+                                <div class="legend-color" style="background-color: #ffc107;"></div>
+                                <span>Moderate (60 < HMPI ≤ 100)</span>
+                            </div>
+                            <div class="legend-item">
+                                <div class="legend-color" style="background-color: #dc3545;"></div>
+                                <span>High Risk (HMPI > 100)</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <script>
+        let map;
+        let markers = [];
+        let heatmapLayer;
+        let showHeatmap = false;
+        let samples = [];
+        
+        // Initialize map when page loads
+        document.addEventListener('DOMContentLoaded', function() {
+            loadSampleData();
+            initMap();
+        });
+        
+        function loadSampleData() {
+            const results = JSON.parse(sessionStorage.getItem('analysisResults') || '[]');
+            samples = results.filter(sample => 
+                sample.latitude && sample.longitude && 
+                !isNaN(sample.latitude) && !isNaN(sample.longitude)
+            );
+            updateMapStats();
+        }
+        
+        function initMap() {
+            // Initialize map centered on first sample or default location
+            const centerLat = samples.length > 0 ? samples[0].latitude : 40.7128;
+            const centerLng = samples.length > 0 ? samples[0].longitude : -74.0060;
+            
+            map = L.map('map').setView([centerLat, centerLng], 10);
+            
+            // Add tile layer
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+            
+            // Add markers
+            addMarkers();
+            
+            // Add map controls
+            addMapControls();
+        }
+        
+        function addMarkers() {
+            // Clear existing markers
+            markers.forEach(marker => map.removeLayer(marker));
+            markers = [];
+            
+            samples.forEach(sample => {
+                const color = getMarkerColor(sample.category);
+                const marker = L.circleMarker([sample.latitude, sample.longitude], {
+                    radius: 8,
+                    fillColor: color,
+                    color: '#000',
+                    weight: 1,
+                    opacity: 1,
+                    fillOpacity: 0.8
+                });
+                
+                // Add popup
+                const popupContent = `
+                    <div>
+                        <h6>${sample.sampleId || 'Unknown'}</h6>
+                        <p><strong>HMPI:</strong> ${sample.hmpi ? sample.hmpi.toFixed(4) : 'N/A'}</p>
+                        <p><strong>Category:</strong> <span class="badge ${getCategoryBadgeClass(sample.category)}">${sample.category || 'N/A'}</span></p>
+                        <p><strong>Metals:</strong> ${sample.noOfMetals || 0}</p>
+                        <p><strong>Location:</strong> ${sample.latitude.toFixed(4)}, ${sample.longitude.toFixed(4)}</p>
+                    </div>
+                `;
+                marker.bindPopup(popupContent);
+                
+                marker.addTo(map);
+                markers.push(marker);
+            });
+            
+            // Fit map to show all markers
+            if (markers.length > 0) {
+                const group = new L.featureGroup(markers);
+                map.fitBounds(group.getBounds().pad(0.1));
+            }
+        }
+        
+        function addMapControls() {
+            const controlsDiv = document.createElement('div');
+            controlsDiv.className = 'map-controls';
+            controlsDiv.innerHTML = `
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="showLabels" onchange="toggleLabels()">
+                    <label class="form-check-label" for="showLabels">
+                        Show Labels
+                    </label>
+                </div>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" id="showHeatmap" onchange="toggleHeatmap()">
+                    <label class="form-check-label" for="showHeatmap">
+                        Heatmap View
+                    </label>
+                </div>
+            `;
+            document.getElementById('map').appendChild(controlsDiv);
+        }
+        
+        function getMarkerColor(category) {
+            switch(category) {
+                case 'Safe': return '#28a745';
+                case 'Moderate': return '#ffc107';
+                case 'High': return '#dc3545';
+                default: return '#6c757d';
+            }
+        }
+        
+        function getCategoryBadgeClass(category) {
+            switch(category) {
+                case 'Safe': return 'bg-success';
+                case 'Moderate': return 'bg-warning';
+                case 'High': return 'bg-danger';
+                default: return 'bg-secondary';
+            }
+        }
+        
+        function toggleLabels() {
+            const showLabels = document.getElementById('showLabels').checked;
+            markers.forEach((marker, index) => {
+                if (showLabels) {
+                    marker.bindTooltip(samples[index].sampleId || `Sample ${index + 1}`);
+                } else {
+                    marker.unbindTooltip();
+                }
+            });
+        }
+        
+        function toggleHeatmap() {
+            showHeatmap = !showHeatmap;
+            
+            if (showHeatmap) {
+                // Create heatmap data
+                const heatmapData = samples.map(sample => [
+                    sample.latitude,
+                    sample.longitude,
+                    sample.hmpi || 0
+                ]);
+                
+                // Remove existing heatmap
+                if (heatmapLayer) {
+                    map.removeLayer(heatmapLayer);
+                }
+                
+                // Add heatmap layer (simplified - you'd use a proper heatmap library)
+                heatmapLayer = L.layerGroup();
+                
+                samples.forEach(sample => {
+                    const intensity = Math.min((sample.hmpi || 0) / 100, 1);
+                    const radius = 20 + (intensity * 30);
+                    const opacity = 0.3 + (intensity * 0.4);
+                    
+                    const circle = L.circle([sample.latitude, sample.longitude], {
+                        radius: radius,
+                        color: getMarkerColor(sample.category),
+                        fillColor: getMarkerColor(sample.category),
+                        fillOpacity: opacity
+                    });
+                    
+                    heatmapLayer.addLayer(circle);
+                });
+                
+                heatmapLayer.addTo(map);
+            } else {
+                if (heatmapLayer) {
+                    map.removeLayer(heatmapLayer);
+                    heatmapLayer = null;
+                }
+            }
+        }
+        
+        function updateMapStats() {
+            const stats = {
+                total: samples.length,
+                withLocation: samples.length,
+                safe: samples.filter(s => s.category === 'Safe').length,
+                moderate: samples.filter(s => s.category === 'Moderate').length,
+                high: samples.filter(s => s.category === 'High').length,
+                avgHmpi: samples.length > 0 ? 
+                    (samples.reduce((sum, s) => sum + (s.hmpi || 0), 0) / samples.length).toFixed(2) : 0
+            };
+            
+            document.getElementById('mapStats').innerHTML = `
+                <div class="col-md-3">
+                    <div class="card bg-primary text-white">
+                        <div class="card-body text-center">
+                            <h5>Total Samples</h5>
+                            <h3>${stats.total}</h3>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card bg-info text-white">
+                        <div class="card-body text-center">
+                            <h5>With Location</h5>
+                            <h3>${stats.withLocation}</h3>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card bg-success text-white">
+                        <div class="card-body text-center">
+                            <h5>Safe Samples</h5>
+                            <h3>${stats.safe}</h3>
+                        </div>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <div class="card bg-warning text-white">
+                        <div class="card-body text-center">
+                            <h5>Avg HMPI</h5>
+                            <h3>${stats.avgHmpi}</h3>
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+        
+        function exportMap() {
+            // This would typically capture the map as an image
+            alert('Map export functionality would be implemented here');
+        }
+    </script>
+</body>
+</html>
